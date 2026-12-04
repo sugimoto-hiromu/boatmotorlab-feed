@@ -43,10 +43,12 @@ jobs:
           done
           echo "::error::Feed generation failed after three attempts; existing Pages deployment retained"
           exit 1
-      - name: Audit November backfill against official results
-        if: github.ref == 'refs/heads/audit/data-lag-20261204'
+      - name: Audit recent coverage against official results
         shell: bash
-        run: python3 scripts/audit_coverage.py work/txt site/real_data.json 2026-11-12 2026-12-03 | tee backfill-audit.csv
+        run: |
+          last=$(python3 -c 'import json; print(json.load(open("site/manifest.json"))["generatedFor"])')
+          first=$(date -d "$last - 22 days" +%F)
+          python3 scripts/audit_coverage.py work/txt site/real_data.json "$first" "$last" | tee backfill-audit.csv
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/audit/data-lag-20261204'
         with:
