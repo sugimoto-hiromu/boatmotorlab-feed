@@ -229,7 +229,7 @@ def build(work, out_path, start=None, end=None):
     for f in sorted(os.listdir(txt)):
         if f.startswith("B") and f.endswith(".TXT"):
             d = date(2000 + int(f[1:3]), int(f[3:5]), int(f[5:7]))
-            if d > ds[-1]:
+            if d == ds[-1] + timedelta(days=1):
                 ahead[d] = P.parse_b(P.decode(os.path.join(txt, f)))
     lineup, lineup_day = [], None
     if ahead:
@@ -281,4 +281,4 @@ if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "analyze":
         analyze(sys.argv[2], date.fromisoformat(sys.argv[3]) if len(sys.argv) > 3 else None)
     elif len(sys.argv) >= 4 and sys.argv[1] == "build":
-        build(sys.argv[2], sys.argv[3], date.fromisoformat(sys.argv[4]) if len(sys.argv) > 4 else None)
+        build(sys.argv[2], sys.argv[3], *(date.fromisoformat(v) for v in sys.argv[4:6]))

@@ -3,7 +3,7 @@
 name: daily-data
 on:
   push:
-    branches: [main]
+    branches: [main, audit/data-lag-20261204]
     paths:
       - "docs/legal/**"
       - ".github/workflows/daily.yml"
@@ -29,13 +29,38 @@ jobs:
           path: work
           key: mbrace-raw-${{ github.run_id }}
           restore-keys: mbrace-raw-
-      - run: python3 -I scripts/daily_update.py work site
+      - run: python3 -m unittest discover -s scripts
+      - name: Generate and validate feed
+        run: |
+          for attempt in 1 2 3; do
+            if python3 -I scripts/daily_update.py work site &&
+               python3 scripts/check_delivery.py site &&
+               swift scripts/check_app_compatibility.swift site/real_data.json; then
+              exit 0
+            fi
+            echo "::warning::Feed generation or validation failed (attempt $attempt/3)"
+            if [ "$attempt" -lt 3 ]; then sleep 30; fi
+          done
+          echo "::error::Feed generation failed after three attempts; existing Pages deployment retained"
+          exit 1
+      - name: Audit November backfill against official results
+        if: github.ref == 'refs/heads/audit/data-lag-20261204'
+        run: python3 scripts/audit_coverage.py work/txt site/real_data.json 2026-11-12 2026-12-03 | tee backfill-audit.csv
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/audit/data-lag-20261204'
+        with:
+          name: backfill-audit
+          path: |
+            backfill-audit.csv
+            site/manifest.json
+            site/real_data.json
       - run: cp docs/legal/privacy-policy.html site/privacy-policy.html
       - run: cp docs/legal/support.html site/support.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     environment:

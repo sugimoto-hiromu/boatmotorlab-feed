@@ -4,7 +4,7 @@
 - WORKDIR/lzh/ に取得、WORKDIR/txt/ に展開(Shift_JISのまま)。リポジトリには保存しない。
 - 負荷配慮: 1リクエスト/秒、失敗時は最大3回再試行、404は欠番として記録。
 """
-import sys, os, time, subprocess
+import sys, os, time, subprocess, tempfile
 from datetime import date, timedelta
 
 UA = "BoatMotorLab-research/1.0 (personal analysis; contact via App Store page)"
@@ -22,34 +22,41 @@ def fetch(kind, d, work):
         r = subprocess.run(["curl", "-sS", "-A", UA, "--max-time", "30", "-o", lzh, "-w", "%{http_code}", url],
                            capture_output=True, text=True)
         code = r.stdout.strip()
-        if code == "200":
-            break
-        if code == "404":
-            open(txt + ".missing", "w").close()
-            return "missing"
-        time.sleep(3)
-    else:
-        return "failed"
-    r = subprocess.run(["bsdtar", "-xf", lzh, "-C", os.path.join(work, "txt")], capture_output=True)
-    if r.returncode != 0 or not os.path.exists(txt):
-        return "badarchive"
-    return "ok"
+        if r.returncode == 0 and code == "200":
+            with tempfile.TemporaryDirectory(dir=os.path.dirname(txt)) as staging:
+                result = subprocess.run(["bsdtar", "-xf", lzh, "-C", staging], capture_output=True)
+                extracted = os.path.join(staging, os.path.basename(txt))
+                if result.returncode == 0 and os.path.isfile(extracted) and os.path.getsize(extracted):
+                    os.replace(extracted, txt)
+                    return "ok"
+                reason = f"archive extraction failed: {result.stderr.decode(errors='replace').strip()}"
+        else:
+            reason = f"HTTP {code}, curl exit {r.returncode}: {r.stderr.strip()}"
+        print(f"{kind} {d} attempt {attempt + 1}/3: {reason}", file=sys.stderr, flush=True)
+        if attempt < 2:
+            time.sleep(3 * (attempt + 1))
+    return "missing" if r.returncode == 0 and code == "404" else "failed"
 
 def main():
     start, end, work = date.fromisoformat(sys.argv[1]), date.fromisoformat(sys.argv[2]), sys.argv[3]
     os.makedirs(os.path.join(work, "lzh"), exist_ok=True)
     os.makedirs(os.path.join(work, "txt"), exist_ok=True)
-    d, stats = start, {}
+    through = date.fromisoformat(sys.argv[4]) if len(sys.argv) > 4 else end
+    d, stats, failures = start, {}, []
     while d <= end:
         for kind in ("K", "B"):
-            if os.path.exists(os.path.join(work, "txt", f"{kind}{d.strftime('%y%m%d')}.TXT.missing")):
+            if kind == "K" and d > through:
                 continue
             s = fetch(kind, d, work)
             stats[s] = stats.get(s, 0) + 1
-            if s in ("ok", "missing", "failed", "badarchive"):
+            if s == "failed" or (s == "missing" and d <= through):
+                failures.append(f"{kind} {d}: {s}")
+            if s != "cached":
                 time.sleep(1.0)
         d += timedelta(days=1)
     print(stats)
+    if failures:
+        sys.exit("Required data unavailable: " + ", ".join(failures))
 
 if __name__ == "__main__":
     main()

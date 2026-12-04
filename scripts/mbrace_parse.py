@@ -65,11 +65,8 @@ def parse_k(text):
             })
     return out
 
-# 番組表: "1 5104山田　丈27福岡52A2 6.02 45.45 5.69 40.82 29 34.42112 30.99 1 324312    10"
-ENTRANT_B = re.compile(
-    r"^([1-6])\s(\d{4})(.{4})(\d\d)(.{2})(\d\d)([AB][12])\s*"
-    r"(\d+\.\d\d)\s+(\d+\.\d\d)\s+(\d+\.\d\d)\s+(\d+\.\d\d)\s+"
-    r"(\d{1,2})\s+(\d+\.\d\d)\s*(\d{1,3})\s+(\d+\.\d\d)")
+# A fixed-width percentage column has no leading padding at 100.00%.
+RATE_PADDING = r"(?:\s+|(?=100\.00))"
 
 def parse_b(text):
     """戻り値: [{venue, race, boat, racer_no, name, klass, motor, motor_two_rate, boat_no}]"""
@@ -86,8 +83,10 @@ def parse_b(text):
             # 全角を含む氏名欄があるので、NFKCで揃えたうえで固定幅でなく正規表現で読む
             m = re.match(
                 r"^([1-6])\s(\d{4})(.+?)(\d\d)(\S{2})(\d\d)([AB][12])\s+"
-                r"(\d+\.\d\d)\s+(\d+\.\d\d)\s+(\d+\.\d\d)\s+(\d+\.\d\d)\s+"
-                r"(\d{1,2})\s+(\d+\.\d\d)\s*(\d{1,3})\s+(\d+\.\d\d)", norm)
+                rf"(\d+\.\d\d){RATE_PADDING}(\d+\.\d\d)\s+"
+                rf"(\d+\.\d\d){RATE_PADDING}(\d+\.\d\d)\s+"
+                rf"(\d{{1,2}}){RATE_PADDING}(\d+\.\d\d)\s*(\d{{1,3}})"
+                rf"{RATE_PADDING}(\d+\.\d\d)(?=\s|$)", norm)
             if not m:
                 continue
             boat, racer_no, name, age, branch, weight, klass, _, _, _, _, motor, mrate, boat_no, _ = m.groups()
