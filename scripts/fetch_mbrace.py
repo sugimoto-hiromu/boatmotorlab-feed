@@ -2,7 +2,7 @@
 """mbrace 日次ファイル(競走成績K・番組表B)を取得して展開する。再開可能。
 使い方: fetch_mbrace.py START END WORKDIR   (日付は YYYY-MM-DD)
 - WORKDIR/lzh/ に取得、WORKDIR/txt/ に展開(Shift_JISのまま)。リポジトリには保存しない。
-- 負荷配慮: 1リクエスト/秒、失敗時は最大3回再試行、404は欠番として記録。
+- 負荷配慮: 1リクエスト/秒、失敗時は最大3回再試行。未取得日は次回も確認。
 """
 import sys, os, time, subprocess, tempfile
 from datetime import date, timedelta
@@ -10,16 +10,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mbrace_parse import decode, parse_b, parse_k
+from backfill_input import recovery_days
 
 UA = "BoatMotorLab-research/1.0 (personal analysis; contact via App Store page)"
 
-def fetch(kind, d, work, refresh=False):
+def fetch(kind, d, work):
     yymmdd = d.strftime("%y%m%d")
     name = f"{kind.lower()}{yymmdd}"
     lzh = os.path.join(work, "lzh", f"{name}.lzh")
     txt = os.path.join(work, "txt", f"{kind.upper()}{yymmdd}.TXT")
     parse = parse_k if kind == "K" else parse_b
-    if os.path.exists(txt) and not refresh:
+    if os.path.exists(txt):
         # Past caches can contain non-empty TXT files with no parsed results.
         if parse(decode(txt)):
             return "cached"
@@ -51,14 +52,16 @@ def main():
     os.makedirs(os.path.join(work, "txt"), exist_ok=True)
     through = date.fromisoformat(sys.argv[4]) if len(sys.argv) > 4 else end
     results_end = date.fromisoformat(sys.argv[5]) if len(sys.argv) > 5 else end
-    marker = Path(work, "backfill-20261204-v1.ok")
     d, stats, failures = start, {}, []
     while d <= end:
         for kind in ("K", "B"):
             if kind == "K" and d > results_end:
                 continue
-            refresh = kind == "K" and not marker.exists() and date(2026, 11, 12) <= d <= date(2026, 12, 1)
-            s = fetch(kind, d, work, refresh=refresh)
+            recovered = recovery_days().get(d.isoformat(), {})
+            if recovered.get(kind.lower()):
+                stats["verified recovery"] = stats.get("verified recovery", 0) + 1
+                continue
+            s = fetch(kind, d, work)
             stats[s] = stats.get(s, 0) + 1
             if s == "failed" or (s == "missing" and d <= through):
                 failures.append(f"{kind} {d}: {s}")

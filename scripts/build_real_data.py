@@ -18,6 +18,7 @@ from datetime import date, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mbrace_parse as P
+from backfill_input import recovery_days
 
 
 
@@ -35,6 +36,32 @@ def load(work, start=None, end=None):
         b = P.parse_b(P.decode(bp)) if os.path.exists(bp) else []
         names = P.racer_names_from_k(P.decode(os.path.join(txt, f)))
         days[d] = {"k": k, "b": b, "names": names}
+    for stamp, recovered in recovery_days().items():
+        d = date.fromisoformat(stamp)
+        if (start and d < start) or (end and d > end):
+            continue
+        cached = days.get(d, {})
+        cached_runs = defaultdict(list)
+        for row in cached.get("k", []):
+            key = (row["venue"], row["motor"], row["racer_no"], row["finish"] or 0,
+                   row["code"] in NOT_A_RUN)
+            cached_runs[key].append(row)
+        results = []
+        for venue, motor, racer, finish, excluded, count in recovered["k"]:
+            originals = cached_runs[venue, motor, racer, finish, excluded]
+            # Retain verified race detail where the cached count agrees.
+            if len(originals) == count:
+                results.extend(originals)
+            else:
+                results.extend({"venue": venue, "motor": motor, "racer_no": racer,
+                                "finish": finish or None, "code": "K0" if excluded else "",
+                                "race": 0, "exhibition": None} for _ in range(count))
+        days[d] = {
+            "k": results,
+            "b": cached.get("b", []),
+            "recovery_rates": recovered["b"],
+            "names": {**cached.get("names", {}), **{int(n): v for n, v in recovered["names"].items()}},
+        }
     return days
 
 
@@ -44,6 +71,8 @@ def rate_series(days):
     for d, x in days.items():
         for e in x["b"]:
             s[(e["venue"], e["motor"])][d] = e["motor_two_rate"]
+        for venue, motor, rate in x.get("recovery_rates", []):
+            s[(venue, motor)][d] = rate
     return {k: sorted(v.items()) for k, v in s.items()}
 
 

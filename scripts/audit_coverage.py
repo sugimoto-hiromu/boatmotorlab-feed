@@ -4,8 +4,8 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from build_real_data import NOT_A_RUN
-from mbrace_parse import decode, parse_k
+from datetime import date
+from build_real_data import NOT_A_RUN, load
 
 # Counts independently reproduced from the official K archives during the audit.
 INCIDENT_MINIMUM_STARTS = {
@@ -38,15 +38,13 @@ def audit(raw_dir, feed_path, first, last):
     data = json.loads(feed_path.read_text())
     expected, matched = Counter(), Counter()
     official, intervals = defaultdict(list), defaultdict(list)
-    for path in sorted(raw_dir.glob("K*.TXT")):
-        stamp = path.stem[1:]
-        day = f"20{stamp[:2]}-{stamp[2:4]}-{stamp[4:]}"
-        if first <= day <= last:
-            for row in parse_k(decode(path)):
-                if row["code"] not in NOT_A_RUN:
-                    key = row["venue"], row["motor"], row["racer_no"]
-                    official[key].append((day, row["finish"]))
-                    expected[day, row["venue"]] += 1
+    for d, rows in load(raw_dir.parent, date.fromisoformat(first), date.fromisoformat(last)).items():
+        day = d.isoformat()
+        for row in rows["k"]:
+            if row["code"] not in NOT_A_RUN:
+                key = row["venue"], row["motor"], row["racer_no"]
+                official[key].append((day, row["finish"]))
+                expected[day, row["venue"]] += 1
     for row in data["usages"]:
         _, venue, motor, *_ = row["motorId"].split("-")
         key = venue, int(motor), int(row["racerId"][2:])
