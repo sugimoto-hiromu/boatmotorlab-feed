@@ -7,6 +7,32 @@ from pathlib import Path
 from build_real_data import NOT_A_RUN
 from mbrace_parse import decode, parse_k
 
+# Counts independently reproduced from the official K archives during the audit.
+INCIDENT_MINIMUM_STARTS = {
+    "2026-11-12": 935,
+    "2026-11-13": 931,
+    "2026-11-14": 1001,
+    "2026-11-15": 933,
+    "2026-11-16": 717,
+    "2026-11-17": 792,
+    "2026-11-18": 717,
+    "2026-11-19": 714,
+    "2026-11-20": 723,
+    "2026-11-21": 1000,
+    "2026-11-22": 999,
+    "2026-11-23": 932,
+    "2026-11-24": 998,
+    "2026-11-25": 932,
+    "2026-11-26": 859,
+    "2026-11-27": 1000,
+    "2026-11-28": 751,
+    "2026-11-29": 1137,
+    "2026-11-30": 861,
+    "2026-12-01": 862,
+    "2026-12-02": 788,
+    "2026-12-03": 860,
+}
+
 
 def audit(raw_dir, feed_path, first, last):
     data = json.loads(feed_path.read_text())
@@ -40,8 +66,13 @@ def audit(raw_dir, feed_path, first, last):
                 raise ValueError(f"official count mismatch: {u['usageId']}: {actual} != {published}")
             samples += 1
     print("date,venue,official_starts,matched_starts")
+    totals = Counter()
     for day, venue in sorted(expected):
         print(f"{day},{venue},{expected[day, venue]},{matched[day, venue]}")
+        totals[day] += expected[day, venue]
+    for day, minimum in INCIDENT_MINIMUM_STARTS.items():
+        if first <= day <= last and totals[day] < minimum:
+            raise ValueError(f"official input incomplete: {day}: {totals[day]} < {minimum} independently verified starts")
     if not expected or expected != matched:
         raise ValueError(f"official coverage incomplete: {sum(expected.values()) - sum(matched.values())} starts")
     print(f"Verified {sum(matched.values())} starts and {samples} full usage intervals")

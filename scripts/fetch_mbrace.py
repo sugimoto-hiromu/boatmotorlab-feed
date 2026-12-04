@@ -6,16 +6,23 @@
 """
 import sys, os, time, subprocess, tempfile
 from datetime import date, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mbrace_parse import decode, parse_b, parse_k
 
 UA = "BoatMotorLab-research/1.0 (personal analysis; contact via App Store page)"
 
-def fetch(kind, d, work):
+def fetch(kind, d, work, refresh=False):
     yymmdd = d.strftime("%y%m%d")
     name = f"{kind.lower()}{yymmdd}"
     lzh = os.path.join(work, "lzh", f"{name}.lzh")
     txt = os.path.join(work, "txt", f"{kind.upper()}{yymmdd}.TXT")
-    if os.path.exists(txt):
-        return "cached"
+    parse = parse_k if kind == "K" else parse_b
+    if os.path.exists(txt) and not refresh:
+        # Past caches can contain non-empty TXT files with no parsed results.
+        if parse(decode(txt)):
+            return "cached"
     url = f"https://www1.mbrace.or.jp/od2/{kind.upper()}/{d.strftime('%Y%m')}/{name}.lzh"
     # Python.org版PythonはCA証明書が無いことがあるため、検証を無効化せず curl で取得する
     for attempt in range(3):
@@ -26,7 +33,8 @@ def fetch(kind, d, work):
             with tempfile.TemporaryDirectory(dir=os.path.dirname(txt)) as staging:
                 result = subprocess.run(["bsdtar", "-xf", lzh, "-C", staging], capture_output=True)
                 extracted = os.path.join(staging, os.path.basename(txt))
-                if result.returncode == 0 and os.path.isfile(extracted) and os.path.getsize(extracted):
+                if (result.returncode == 0 and os.path.isfile(extracted)
+                        and parse(decode(extracted))):
                     os.replace(extracted, txt)
                     return "ok"
                 reason = f"archive extraction failed: {result.stderr.decode(errors='replace').strip()}"
@@ -43,12 +51,14 @@ def main():
     os.makedirs(os.path.join(work, "txt"), exist_ok=True)
     through = date.fromisoformat(sys.argv[4]) if len(sys.argv) > 4 else end
     results_end = date.fromisoformat(sys.argv[5]) if len(sys.argv) > 5 else end
+    marker = Path(work, "backfill-20261204-v1.ok")
     d, stats, failures = start, {}, []
     while d <= end:
         for kind in ("K", "B"):
             if kind == "K" and d > results_end:
                 continue
-            s = fetch(kind, d, work)
+            refresh = kind == "K" and not marker.exists() and date(2026, 11, 12) <= d <= date(2026, 12, 1)
+            s = fetch(kind, d, work, refresh=refresh)
             stats[s] = stats.get(s, 0) + 1
             if s == "failed" or (s == "missing" and d <= through):
                 failures.append(f"{kind} {d}: {s}")
