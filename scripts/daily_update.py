@@ -14,6 +14,6 @@ start = jst - timedelta(days=days)
 os.makedirs(os.path.join(work, "txt"), exist_ok=True); os.makedirs(out, exist_ok=True)
 through = jst - timedelta(days=1)
 subprocess.run([sys.executable, "-I", os.path.join(here, "fetch_mbrace.py"),
-                start.isoformat(), end.isoformat(), work, through.isoformat()], check=True)
+                start.isoformat(), end.isoformat(), work, through.isoformat(), jst.isoformat()], check=True)
 subprocess.run([sys.executable, "-I", os.path.join(here, "build_real_data.py"), "build", work,
-                os.path.join(out, "real_data.json"), start.isoformat(), through.isoformat()], check=True)
+                os.path.join(out, "real_data.json"), start.isoformat(), jst.isoformat()], check=True)

@@ -42,10 +42,11 @@ def main():
     os.makedirs(os.path.join(work, "lzh"), exist_ok=True)
     os.makedirs(os.path.join(work, "txt"), exist_ok=True)
     through = date.fromisoformat(sys.argv[4]) if len(sys.argv) > 4 else end
+    results_end = date.fromisoformat(sys.argv[5]) if len(sys.argv) > 5 else end
     d, stats, failures = start, {}, []
     while d <= end:
         for kind in ("K", "B"):
-            if kind == "K" and d > through:
+            if kind == "K" and d > results_end:
                 continue
             s = fetch(kind, d, work)
             stats[s] = stats.get(s, 0) + 1
