@@ -9,15 +9,25 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from mbrace_parse import decode, parse_b, parse_k
+from mbrace_parse import _blocks, decode, parse_b, parse_k
 from backfill_input import recovery_days
 
 UA = "BoatMotorLab-research/1.0 (personal analysis; contact via App Store page)"
 
+# 津「熱いぜ！夏男大集合」の開催中止。公式日程で確認済みの場・日だけを扱う。
+# https://www.boatrace.jp/owpc/pc/race/raceindex?hd=20260728&jcd=09
+CANCELLED = {("K260730.TXT", "09"), ("K260731.TXT", "09"), ("K260801.TXT", "09")}
+
+
 def input_error(kind, path):
     content = decode(path)
     if kind == "K" and "全レース終了後に登録" in content:
-        return "results not finalized for all venues"
+        marker = "全レース終了後に登録"
+        pending = [venue for venue, lines in _blocks(content, "K")
+                   for line in lines if marker in line]
+        unknown = [venue for venue in pending if (Path(path).name, venue) not in CANCELLED]
+        if unknown or len(pending) != content.count(marker):
+            return f"results not finalized: venues {unknown or 'unidentified'}"
     parse = parse_k if kind == "K" else parse_b
     if not parse(content):
         return "no readable rows"

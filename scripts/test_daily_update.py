@@ -36,6 +36,19 @@ class DailyUpdateTest(unittest.TestCase):
             path.write_bytes(b"")
             self.assertIn("no readable rows", fetch_mbrace.input_error("K", path))
 
+    @patch("fetch_mbrace.parse_k", return_value=[{}])
+    def test_only_confirmed_cancelled_venue_and_date_can_have_a_placeholder(self, parse):
+        with tempfile.TemporaryDirectory() as work:
+            original = "09KBGN\nデータは、この場の全レース終了後に登録されます。\n09KEND"
+            path = Path(work) / "K260730.TXT"
+            path.write_text(original, encoding="cp932")
+            self.assertIsNone(fetch_mbrace.input_error("K", path))
+            path.write_text(original + "\n" + original.replace("09", "10"), encoding="cp932")
+            self.assertIn("10", fetch_mbrace.input_error("K", path))
+            path = Path(work) / "K261218.TXT"
+            path.write_text(original, encoding="cp932")
+            self.assertIn("09", fetch_mbrace.input_error("K", path))
+
     @patch("daily_update.subprocess.run", side_effect=subprocess.CalledProcessError(1, "fetch"))
     def test_fetch_error_blocks_build(self, run):
         with tempfile.TemporaryDirectory() as work, self.assertRaises(subprocess.CalledProcessError):
