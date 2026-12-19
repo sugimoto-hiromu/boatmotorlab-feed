@@ -14,16 +14,23 @@ from backfill_input import recovery_days
 
 UA = "BoatMotorLab-research/1.0 (personal analysis; contact via App Store page)"
 
+def input_error(kind, path):
+    content = decode(path)
+    if kind == "K" and "全レース終了後に登録" in content:
+        return "results not finalized for all venues"
+    parse = parse_k if kind == "K" else parse_b
+    if not parse(content):
+        return "no readable rows"
+    return None
+
+
 def fetch(kind, d, work):
     yymmdd = d.strftime("%y%m%d")
     name = f"{kind.lower()}{yymmdd}"
     lzh = os.path.join(work, "lzh", f"{name}.lzh")
     txt = os.path.join(work, "txt", f"{kind.upper()}{yymmdd}.TXT")
-    parse = parse_k if kind == "K" else parse_b
-    if os.path.exists(txt):
-        # Past caches can contain non-empty TXT files with no parsed results.
-        if parse(decode(txt)):
-            return "cached"
+    if os.path.exists(txt) and not input_error(kind, txt):
+        return "cached"
     url = f"https://www1.mbrace.or.jp/od2/{kind.upper()}/{d.strftime('%Y%m')}/{name}.lzh"
     # Python.org版PythonはCA証明書が無いことがあるため、検証を無効化せず curl で取得する
     for attempt in range(3):
@@ -34,11 +41,15 @@ def fetch(kind, d, work):
             with tempfile.TemporaryDirectory(dir=os.path.dirname(txt)) as staging:
                 result = subprocess.run(["bsdtar", "-xf", lzh, "-C", staging], capture_output=True)
                 extracted = os.path.join(staging, os.path.basename(txt))
-                if (result.returncode == 0 and os.path.isfile(extracted)
-                        and parse(decode(extracted))):
-                    os.replace(extracted, txt)
-                    return "ok"
-                reason = f"archive extraction failed: {result.stderr.decode(errors='replace').strip()}"
+                if result.returncode:
+                    reason = f"archive extraction failed (exit {result.returncode}): {result.stderr.decode(errors='replace').strip()}"
+                elif not os.path.isfile(extracted):
+                    reason = f"archive missing {os.path.basename(txt)}"
+                else:
+                    reason = input_error(kind, extracted)
+                    if not reason:
+                        os.replace(extracted, txt)
+                        return "ok"
         else:
             reason = f"HTTP {code}, curl exit {r.returncode}: {r.stderr.strip()}"
         print(f"{kind} {d} attempt {attempt + 1}/3: {reason}", file=sys.stderr, flush=True)

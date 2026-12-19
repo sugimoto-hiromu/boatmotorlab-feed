@@ -12,7 +12,8 @@ VENUES = {
 }
 
 def decode(path):
-    return open(path, "rb").read().decode("cp932", errors="replace")
+    with open(path, "rb") as source:
+        return source.read().decode("cp932", errors="replace")
 
 def _blocks(text, tag):
     """`NNtagBGN` 〜 `NNtagEND` を (場コード, 行リスト) で返す。"""
