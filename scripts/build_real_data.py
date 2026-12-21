@@ -184,6 +184,31 @@ def build(work, out_path, start=None, end=None):
         for e in days[d]["k"]:
             key = (e["venue"], e["motor"])
             first_seen.setdefault(key, d); last_seen[key] = d
+
+    # 収録最終日の出走表(番組表Bの最新日)。アプリは「その日の出走表」として日付付きで表示する
+    # 成績(K)より新しい番組表(B)があれば、それを出走表にする(前日夕方に翌日分が公開される)
+    b_days = [d for d in ds if days[d]["b"]]
+    ahead = {}
+    txt = os.path.join(work, "txt")
+    for f in sorted(os.listdir(txt)):
+        if f.startswith("B") and f.endswith(".TXT"):
+            d = date(2000 + int(f[1:3]), int(f[3:5]), int(f[5:7]))
+            if d == ds[-1] + timedelta(days=1):
+                ahead[d] = P.parse_b(P.decode(os.path.join(txt, f)))
+    lineup_src, lineup_day = [], None
+    if ahead:
+        lineup_day = max(ahead); lineup_src = ahead[lineup_day]
+    elif b_days:
+        lineup_day = b_days[-1]; lineup_src = days[lineup_day]["b"]
+    # 成績に未登場でも公式番組表で初観測した機を登録する。出走実績はKのみから作る。
+    for e in lineup_src:
+        key = (e["venue"], e["motor"])
+        if key not in first_seen:
+            if key[0] not in P.VENUES or not 1 <= key[1] <= 99:
+                raise ValueError(f"invalid program motor: {lineup_day} {key}")
+            first_seen[key] = lineup_day
+            print(f"First observed in program: {lineup_day} venue={key[0]} motor={key[1]}")
+
     # 選手の級別は期間内の最新の番組表から
     klass, names = {}, {}
     for d in ds:
@@ -250,25 +275,9 @@ def build(work, out_path, start=None, end=None):
                              "racerId": f"r-{racer_no}", "motorId": motor_id_, "usageId": uid,
                              "course": e["course"], "finishPosition": e["finish"],
                              "exhibitionTime": e["exhibition"], "startTiming": e["start"]})
-    # 収録最終日の出走表(番組表Bの最新日)。アプリは「その日の出走表」として日付付きで表示する
-    # 成績(K)より新しい番組表(B)があれば、それを出走表にする(前日夕方に翌日分が公開される)
-    b_days = [d for d in ds if days[d]["b"]]
-    ahead = {}
-    txt = os.path.join(work, "txt")
-    for f in sorted(os.listdir(txt)):
-        if f.startswith("B") and f.endswith(".TXT"):
-            d = date(2000 + int(f[1:3]), int(f[3:5]), int(f[5:7]))
-            if d == ds[-1] + timedelta(days=1):
-                ahead[d] = P.parse_b(P.decode(os.path.join(txt, f)))
-    lineup, lineup_day = [], None
-    if ahead:
-        lineup_day = max(ahead); lineup_src = ahead[lineup_day]
-    elif b_days:
-        lineup_day = b_days[-1]; lineup_src = days[lineup_day]["b"]
+    lineup = []
     if lineup_day:
         for e in lineup_src:
-            if (e["venue"], e["motor"]) not in first_seen:
-                continue
             racers.setdefault(e["racer_no"], True); names.setdefault(e["racer_no"], e["name"].replace(" ", ""))
             klass[e["racer_no"]] = e["klass"]
             lineup.append({"date": lineup_day.isoformat(), "venueId": f"v-{e['venue']}", "raceNumber": e["race"],
